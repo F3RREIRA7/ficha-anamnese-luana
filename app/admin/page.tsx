@@ -1,17 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Loader2, LogOut, MessageCircle, Search, X, Eye } from "lucide-react";
-import { STATUS, type Anamnese, type Status } from "@/lib/types";
+import { Download, Eye, Loader2, LogOut, MessageCircle, Search, Trash2, X } from "lucide-react";
+import type { Anamnese } from "@/lib/types";
 import { digits, waLink } from "@/lib/masks";
-import { getSupabase, hasSupabase, listAnamneses, updateStatus } from "@/lib/storage";
+import { deleteAnamnese, getSupabase, hasSupabase, listAnamneses } from "@/lib/storage";
 import { downloadFichaPdf } from "@/lib/pdf";
-
-const badge: Record<Status, string> = {
-  "Novo": "bg-rose-tint text-rose-deep",
-  "Em atendimento": "bg-olive-tint text-olive-soft",
-  "Arquivado": "bg-[#EEECE8] text-taupe",
-};
 
 const waMsg = (nome: string) =>
   `Olá ${nome}, recebemos sua ficha de cadastro e anamnese! Tudo certo para o nosso atendimento. Qualquer dúvida, estamos à disposição.`;
@@ -37,7 +31,7 @@ export default function Admin() {
   }, []);
 
   if (session === "loading") return null;
-  if (!hasSupabase) return <Shell><p className="card p-7 text-sm text-taupe">O painel exige o Supabase configurado. Preencha <code>NEXT_PUBLIC_SUPABASE_URL</code> e <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> no <code>.env.local</code> e reinicie o servidor.</p></Shell>;
+  if (!hasSupabase) return <Shell><p className="card p-7 text-sm text-taupe">Painel indisponível no momento. A configuração do sistema está incompleta.</p></Shell>;
   if (session === "out") return <Login onDone={() => setSession("in")} />;
   return <Panel onLogout={() => { getSupabase()?.auth.signOut(); }} />;
 }
@@ -96,7 +90,6 @@ function Panel({ onLogout }: { onLogout: () => void }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
-  const [filter, setFilter] = useState<Status | "Todos">("Todos");
   const [open, setOpen] = useState<Anamnese | null>(null);
   const [pdfId, setPdfId] = useState<string | null>(null);
 
@@ -109,17 +102,20 @@ function Panel({ onLogout }: { onLogout: () => void }) {
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase(), td = digits(q);
-    return items.filter((a) =>
-      (filter === "Todos" || a.status === filter) &&
-      (!t || a.nome.toLowerCase().includes(t) || (td && digits(a.cpf).includes(td))));
-  }, [items, q, filter]);
+    return items
+      .filter((a) => !t || a.nome.toLowerCase().includes(t) || (td && digits(a.cpf).includes(td)))
+      .sort((x, y) => new Date(y.created_at).getTime() - new Date(x.created_at).getTime());
+  }, [items, q]);
 
-  async function changeStatus(a: Anamnese, status: Status) {
+  async function remove(a: Anamnese) {
+    if (!window.confirm(`Tem certeza que deseja excluir permanentemente a ficha de ${a.nome}? Esta ação não pode ser desfeita.`)) return;
     try {
-      await updateStatus(a.id, status);
-      setItems((l) => l.map((x) => (x.id === a.id ? { ...x, status } : x)));
-      setOpen((o) => (o && o.id === a.id ? { ...o, status } : o));
-    } catch { setError("Não foi possível atualizar o status."); }
+      await deleteAnamnese(a.id);
+      setItems((l) => l.filter((x) => x.id !== a.id));
+      setOpen((o) => (o && o.id === a.id ? null : o));
+    } catch {
+      window.alert("Não foi possível excluir a ficha. Verifique sua permissão de acesso e tente novamente.");
+    }
   }
   async function pdf(a: Anamnese) {
     setPdfId(a.id);
@@ -132,7 +128,7 @@ function Panel({ onLogout }: { onLogout: () => void }) {
         <div>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Fichas recebidas</h1>
           <p className="mt-1 text-sm text-taupe">
-            {items.length} {items.length === 1 ? "ficha" : "fichas"} · armazenamento: {hasSupabase ? "Supabase" : "este navegador (localStorage)"}
+            {items.length} {items.length === 1 ? "ficha" : "fichas"}
           </p>
         </div>
         <button className="btn-ghost" onClick={onLogout}><LogOut size={16} /> Sair</button>
@@ -143,9 +139,6 @@ function Panel({ onLogout }: { onLogout: () => void }) {
           <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-taupe" />
           <input className="inp pl-10" placeholder="Buscar por nome ou CPF" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <select className="inp sm:w-52" value={filter} onChange={(e) => setFilter(e.target.value as Status | "Todos")} aria-label="Filtrar por status">
-          <option>Todos</option>{STATUS.map((s) => <option key={s}>{s}</option>)}
-        </select>
       </div>
 
       {error && <p role="alert" className="mb-4 rounded-xl bg-[#F8E9E3] px-4 py-3 text-sm text-[#7A3520]">{error}</p>}
@@ -160,7 +153,7 @@ function Panel({ onLogout }: { onLogout: () => void }) {
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="border-b border-line bg-alabaster/70 text-xs text-taupe">
-                <tr><th className="px-5 py-3 font-semibold">Paciente</th><th className="px-3 py-3 font-semibold">Contato</th><th className="px-3 py-3 font-semibold">Recebida em</th><th className="px-3 py-3 font-semibold">Status</th><th className="px-5 py-3 text-right font-semibold">Ações</th></tr>
+                <tr><th className="px-5 py-3 font-semibold">Paciente</th><th className="px-3 py-3 font-semibold">Contato</th><th className="px-3 py-3 font-semibold">Recebida em</th><th className="px-5 py-3 text-right font-semibold">Ações</th></tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {shown.map((a) => (
@@ -168,12 +161,12 @@ function Panel({ onLogout }: { onLogout: () => void }) {
                     <td className="px-5 py-3.5"><p className="font-semibold">{a.nome}</p><p className="text-xs text-taupe">{a.cpf || "CPF não informado"}</p></td>
                     <td className="px-3 py-3.5 text-taupe"><p>{a.celular}</p><p className="text-xs">{a.email}</p></td>
                     <td className="px-3 py-3.5 text-taupe">{new Date(a.created_at).toLocaleDateString("pt-BR")}</td>
-                    <td className="px-3 py-3.5"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${badge[a.status]}`}>{a.status}</span></td>
                     <td className="px-5 py-3.5">
                       <div className="flex justify-end gap-1.5">
                         <IconBtn label="Ver ficha" onClick={() => setOpen(a)}><Eye size={16} /></IconBtn>
                         <a aria-label="Enviar WhatsApp" title="Enviar WhatsApp" target="_blank" rel="noreferrer" href={waLink(a.celular, waMsg(a.nome))} className="flex h-9 w-9 items-center justify-center rounded-lg border border-line text-olive-soft transition hover:bg-olive-tint"><MessageCircle size={16} /></a>
                         <IconBtn label="Baixar Ficha PDF" onClick={() => pdf(a)}>{pdfId === a.id ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}</IconBtn>
+                        <IconBtn label="Excluir ficha" danger onClick={() => remove(a)}><Trash2 size={16} /></IconBtn>
                       </div>
                     </td>
                   </tr>
@@ -189,7 +182,6 @@ function Panel({ onLogout }: { onLogout: () => void }) {
                     <p className="truncate font-semibold">{a.nome}</p>
                     <p className="mt-0.5 text-xs text-taupe">{a.celular} · {new Date(a.created_at).toLocaleDateString("pt-BR")}</p>
                   </div>
-                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${badge[a.status]}`}>{a.status}</span>
                 </div>
                 <div className="flex gap-2">
                   <button type="button" className="btn-ghost flex-1 px-3" onClick={() => setOpen(a)}><Eye size={16} /> Ver</button>
@@ -197,6 +189,7 @@ function Panel({ onLogout }: { onLogout: () => void }) {
                   <button type="button" className="btn-primary flex-1 px-3" onClick={() => pdf(a)} disabled={pdfId === a.id}>
                     {pdfId === a.id ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} PDF
                   </button>
+                  <button type="button" aria-label="Excluir ficha" className="btn-ghost px-4 text-[#9A4A2E]" onClick={() => remove(a)}><Trash2 size={16} /></button>
                 </div>
               </li>
             ))}
@@ -205,16 +198,17 @@ function Panel({ onLogout }: { onLogout: () => void }) {
         )}
       </div>
 
-      {open && <Drawer a={open} onClose={() => setOpen(null)} onStatus={changeStatus} onPdf={pdf} pdfBusy={pdfId === open.id} />}
+      {open && <Drawer a={open} onClose={() => setOpen(null)} onDelete={remove} onPdf={pdf} pdfBusy={pdfId === open.id} />}
     </main>
   );
 }
 
-function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
-  return <button type="button" aria-label={label} title={label} onClick={onClick} className="flex h-9 w-9 items-center justify-center rounded-lg border border-line text-olive-soft transition hover:bg-olive-tint">{children}</button>;
+function IconBtn({ label, onClick, children, danger }: { label: string; onClick: () => void; children: React.ReactNode; danger?: boolean }) {
+  const tone = danger ? "text-[#9A4A2E] hover:bg-rose-tint" : "text-olive-soft hover:bg-olive-tint";
+  return <button type="button" aria-label={label} title={label} onClick={onClick} className={`flex h-9 w-9 items-center justify-center rounded-lg border border-line transition ${tone}`}>{children}</button>;
 }
 
-function Drawer({ a, onClose, onStatus, onPdf, pdfBusy }: { a: Anamnese; onClose: () => void; onStatus: (a: Anamnese, s: Status) => void; onPdf: (a: Anamnese) => void; pdfBusy: boolean }) {
+function Drawer({ a, onClose, onDelete, onPdf, pdfBusy }: { a: Anamnese; onClose: () => void; onDelete: (a: Anamnese) => void; onPdf: (a: Anamnese) => void; pdfBusy: boolean }) {
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
@@ -245,10 +239,6 @@ function Drawer({ a, onClose, onStatus, onPdf, pdfBusy }: { a: Anamnese; onClose
         </header>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6">
-          <div>
-            <label className="mb-1.5 block text-[13px] font-semibold">Status</label>
-            <select className="inp" value={a.status} onChange={(e) => onStatus(a, e.target.value as Status)}>{STATUS.map((s) => <option key={s}>{s}</option>)}</select>
-          </div>
           {groups.map(([title, rows]) => (
             <section key={title}>
               <h3 className="mb-2 text-sm font-bold text-olive-soft">{title}</h3>
@@ -259,6 +249,9 @@ function Drawer({ a, onClose, onStatus, onPdf, pdfBusy }: { a: Anamnese; onClose
               </dl>
             </section>
           ))}
+          <button type="button" onClick={() => onDelete(a)} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[#9A4A2E] hover:underline">
+            <Trash2 size={16} /> Excluir ficha
+          </button>
         </div>
 
         <footer className="flex gap-3 border-t border-line bg-white px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
