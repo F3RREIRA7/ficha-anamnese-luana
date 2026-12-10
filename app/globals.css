@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply overflow-x-hidden bg-alabaster text-carbon font-sans antialiased; }
+  h1, h2, h3, label, .font-display { font-family: var(--font-jakarta), system-ui, sans-serif; }
+  :focus-visible { outline: 2px solid #7286D3; outline-offset: 2px; }
+}
+
+@layer components {
+  .card { @apply rounded-2xl border border-line bg-white shadow-soft; }
+  .inp {
+    @apply w-full rounded-xl border border-line bg-white px-3.5 py-3 text-base text-carbon sm:text-[15px]
+      placeholder:text-taupe/60 transition focus:border-olive focus:outline-none focus:ring-2 focus:ring-olive/15;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 min-h-12 rounded-xl bg-olive px-6 py-3 text-sm font-semibold text-white
+      transition hover:bg-olive-soft active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50;
+    font-family: var(--font-jakarta), system-ui, sans-serif;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 min-h-12 rounded-xl border border-line bg-white px-5 py-3 text-sm font-semibold text-carbon
+      transition hover:border-olive hover:text-olive-soft;
+    font-family: var(--font-jakarta), system-ui, sans-serif;
+  }
+}
